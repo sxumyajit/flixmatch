@@ -190,11 +190,15 @@ async function flushPosterQueue() {
             };
             el.prepend(img);
           });
-          const activeHero = state.featured[state.featuredIdx];
-          if (activeHero && activeHero.id === mid) {
-            activeHero.poster_url = url;
-            renderHeroPoster(activeHero);
-          }
+          // Update ALL matching entries in state.featured (not just the currently visible index!)
+          state.featured.forEach((f, idx) => {
+            if (f && f.id === mid) {
+              f.poster_url = url;
+              if (idx === state.featuredIdx) {
+                renderHeroPoster(f);
+              }
+            }
+          });
         });
         if (res.quota_exceeded && !state.posterQuotaWarned) {
           state.posterQuotaWarned = true;
@@ -265,11 +269,26 @@ function renderHeroPoster(movie) {
   const bg = document.getElementById("hero-bg");
   const wrap = document.getElementById("hero-poster-wrap");
   const img = document.getElementById("hero-poster-img");
+  const nextImg = document.getElementById("hero-poster-next-img");
+  const wash = document.getElementById("hero-poster-repaint");
   const [c1, c2, accent] = movie.palette || ["#262634", "#08080b", "#e50914"];
 
   const hasLandscape = Boolean(movie.backdrop_url);
   const rawPoster = movie.poster_url || "";
   const hdPoster = upgradePosterHD(rawPoster);
+
+  // Reset inline transition styles cleanly so a hidden/faded image can never get stuck invisible
+  if (img) {
+    img.style.opacity = "1";
+    img.style.filter = "";
+  }
+  if (nextImg) {
+    nextImg.style.opacity = "0";
+    nextImg.style.filter = "";
+  }
+  if (wash) {
+    wash.style.opacity = "0";
+  }
 
   if (hasLandscape) {
     billboard.classList.remove("has-portrait");
@@ -283,6 +302,7 @@ function renderHeroPoster(movie) {
       if (img.src !== rawPoster) {
         img.src = rawPoster;
       } else {
+        // Fallback to ambient glow if image host fails
         wrap.classList.add("hidden");
       }
     };
@@ -305,6 +325,8 @@ function renderHeroPoster(movie) {
     billboard.classList.remove("has-portrait");
     bg.style.backgroundImage = `radial-gradient(circle at 72% 30%, ${accent}55 0%, transparent 52%), linear-gradient(125deg, ${c1} 0%, ${c2} 100%)`;
     wrap.classList.add("hidden");
+    // Ensure a missing featured poster gets requested immediately
+    if (movie.id) queuePostersForMovies([movie]);
   }
 }
 
@@ -557,24 +579,47 @@ function repaintHeroPoster(newMovie, onDone) {
         wash.style.opacity = "0";
         wrap.classList.remove("is-morphing");
         renderHeroPoster(newMovie);
-        if (onDone) onDone();
+        finishOnce();
       }
     }
 
     requestAnimationFrame(step);
   };
 
+  // Safety fallback: if image preloading takes too long, never leave heroTransitioning stuck
+  let finished = false;
+  const finishOnce = () => {
+    if (finished) return;
+    finished = true;
+    if (onDone) onDone();
+  };
+  const loaderTimeout = setTimeout(() => {
+    renderHeroPoster(newMovie);
+    finishOnce();
+  }, 1800);
+
   const loader = new Image();
-  loader.onload = () => runMorph(useUrl);
+  loader.onload = () => {
+    clearTimeout(loaderTimeout);
+    if (!finished) runMorph(useUrl);
+  };
   loader.onerror = () => {
     if (useUrl !== rawPoster) {
       const fb = new Image();
-      fb.onload = () => runMorph(rawPoster);
-      fb.onerror = () => { renderHeroPoster(newMovie); if (onDone) onDone(); };
+      fb.onload = () => {
+        clearTimeout(loaderTimeout);
+        if (!finished) runMorph(rawPoster);
+      };
+      fb.onerror = () => {
+        clearTimeout(loaderTimeout);
+        renderHeroPoster(newMovie);
+        finishOnce();
+      };
       fb.src = rawPoster;
     } else {
+      clearTimeout(loaderTimeout);
       renderHeroPoster(newMovie);
-      if (onDone) onDone();
+      finishOnce();
     }
   };
   loader.src = useUrl;

@@ -228,7 +228,7 @@ function observeMissingPosters(container) {
           posterObserver.unobserve(el);
           const mid = el.dataset.posterId;
           if (!mid || el.querySelector(".poster-img")) continue;
-          if (mid.startsWith("tmdb-live-")) continue;
+          if (mid.startsWith("tmdb-live-") || mid.startsWith("tmdb-tv-live-")) continue;
           if (state.posterRequested.has(mid)) continue;
           visible.push({ id: mid });
         }

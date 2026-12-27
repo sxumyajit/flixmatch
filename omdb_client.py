@@ -236,6 +236,14 @@ class OMDbClient:
                 "media_type": "series" if is_series else "movie",
                 "source": "omdb_live",
             })
+        # Prioritize exact title matches so "Breaking Bad" / "The Mentalist" always rank at the top!
+        q_low = q.lower()
+        results.sort(
+            key=lambda m: (
+                0 if m["title"].lower() == q_low else (1 if q_low in m["title"].lower() else 2),
+                0 if m.get("media_type") == "series" else 1,
+            )
+        )
         return {
             "page": int(page),
             "total_pages": max(1, (total + 9) // 10),

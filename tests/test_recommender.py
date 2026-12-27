@@ -486,4 +486,51 @@ def test_media_type_series_import_filter_and_migration(engine: HybridMovieRecomm
     assert meta2["series_count"] == 3
     assert meta2["movies_only"] == meta["movies_only"]
 
+    # 6) TMDB TV series summary & detail normalization (supports /search/multi on Render!)
+    tmdb = TMDBClient(data_dir=engine.data_dir)
+    tv_card = tmdb._normalize_tv_summary_card({
+        "id": 1396,
+        "name": "Breaking Bad",
+        "first_air_date": "2008-01-20",
+        "vote_average": 8.9,
+        "vote_count": 14500,
+        "genre_ids": [18, 80],
+        "original_language": "en",
+        "overview": "A chemistry teacher diagnosed with terminal cancer turns to cooking meth.",
+        "poster_path": "/bb.jpg",
+        "backdrop_path": "/bb_bg.jpg",
+    })
+    assert tv_card["id"] == "tmdb-tv-live-1396"
+    assert tv_card["media_type"] == "series"
+    assert tv_card["year"] == 2008
+    assert tv_card["poster_url"].endswith("/bb.jpg")
+    tv_detail = tmdb._normalize_tv_detail({
+        "id": 5920,
+        "name": "The Mentalist",
+        "first_air_date": "2008-09-23",
+        "last_air_date": "2015-02-18",
+        "status": "Ended",
+        "episode_run_time": [43],
+        "vote_average": 8.2,
+        "vote_count": 4200,
+        "number_of_seasons": 7,
+        "genres": [{"name": "Crime"}, {"name": "Drama"}, {"name": "Mystery"}],
+        "created_by": [{"name": "Bruno Heller"}],
+        "credits": {"cast": [{"name": "Simon Baker"}, {"name": "Robin Tunney"}], "crew": []},
+        "keywords": {"results": [{"name": "detective"}]},
+        "videos": {"results": []},
+        "original_language": "en",
+        "origin_country": ["US"],
+        "overview": "A former psychic assists the California Bureau of Investigation.",
+        "poster_path": "/mentalist.jpg",
+        "backdrop_path": "/mentalist_bg.jpg",
+    })
+    assert tv_detail is not None
+    assert tv_detail["id"] == "tmdb-tv-5920"
+    assert tv_detail["media_type"] == "series"
+    assert tv_detail["director"] == "Bruno Heller"
+    assert "7 Seasons" in tv_detail["tagline"]
+    assert tv_detail["year_display"] == "2008–2015"
+
+
 

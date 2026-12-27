@@ -180,8 +180,8 @@ def universal_discover(
     """Netflix-style universal search/browse: merges local SQLite FTS5 + live TMDB/OMDb."""
     tmdb_connected = bool(tmdb.get_api_key())
     omdb_connected = bool(omdb.get_api_key())
-    use_tmdb_live = live and tmdb_connected and not mood and media_type in ("", "movie") and source in ("", "tmdb_live", "tmdb")
-    use_omdb_live = live and (not tmdb_connected or media_type == "series") and omdb_connected and bool(search.strip()) and not mood and source in ("", "omdb_live", "tmdb")
+    use_tmdb_live = live and tmdb_connected and not mood and source in ("", "tmdb_live", "tmdb")
+    use_omdb_live = live and (not tmdb_connected) and omdb_connected and bool(search.strip()) and not mood and source in ("", "omdb_live", "tmdb")
 
     # If filtering strictly local or no live provider is active, serve SQLite FTS5 directly
     if not use_tmdb_live and not use_omdb_live:
@@ -263,10 +263,10 @@ def universal_discover(
                 "movies": movies,
             }
 
-    # Live TMDB universal search or browse!
+    # Live TMDB universal search or browse (movies AND TV/web series!)
     try:
         if search.strip():
-            live_data = tmdb.search_movies_page(search.strip(), page=page)
+            live_data = tmdb.search_movies_page(search.strip(), page=page, media_type=media_type)
             live_movies = live_data["results"]
             if min_rating > 0:
                 live_movies = [m for m in live_movies if m["rating"] >= min_rating]
@@ -282,6 +282,7 @@ def universal_discover(
                 min_rating=min_rating,
                 sort_by=sort_by,
                 page=page,
+                media_type=media_type,
             )
             live_movies = live_data["results"]
 
@@ -309,7 +310,7 @@ def universal_discover(
             if ty in seen_ty:
                 continue
             seen_ty.add(ty)
-            if ty in local_by_ty:
+            if ty in local_by_ty and tm.get("media_type") != "series":
                 merged.append(engine._serialize_movie(local_by_ty[ty]))
             else:
                 merged.append(tm)
@@ -355,6 +356,23 @@ def get_movie(movie_id: str):
                 return detail
         except (RuntimeError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+    # Support opening ANY live TMDB TV / web series directly — auto-imports into local AI catalog!
+    if movie_id.startswith("tmdb-tv-live-"):
+        raw_tid = movie_id.replace("tmdb-tv-live-", "").strip()
+        if raw_tid.isdigit():
+            tid = int(raw_tid)
+            try:
+                imported = tmdb.import_tv_by_id(tid)
+                engine.reload_catalog()
+                detail = engine.get_movie_detail(imported["id"])
+                if detail:
+                    live_recs = tmdb.get_live_tv_recommendations(tid, limit=8)
+                    if live_recs:
+                        detail["similar"] = live_recs
+                    return detail
+            except (RuntimeError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
 
     # Support opening ANY live TMDB movie directly — auto-imports into local AI catalog!
     if movie_id.startswith("tmdb-live-"):
@@ -422,6 +440,16 @@ def _ensure_local_movie_id(movie_id: str) -> str:
         imdb_id = movie_id.replace("omdb-live-", "").strip()
         try:
             imported = omdb.import_movie_by_imdb_id(imdb_id)
+            engine.reload_catalog()
+            return imported["id"]
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    if movie_id.startswith("tmdb-tv-live-"):
+        raw_tid = movie_id.replace("tmdb-tv-live-", "").strip()
+        if not raw_tid.isdigit():
+            raise HTTPException(status_code=404, detail="Invalid TMDB TV ID")
+        try:
+            imported = tmdb.import_tv_by_id(int(raw_tid))
             engine.reload_catalog()
             return imported["id"]
         except (RuntimeError, ValueError) as exc:

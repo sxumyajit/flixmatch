@@ -352,6 +352,92 @@ class TMDBClient:
             {"append_to_response": "credits,keywords,videos"},
         )
 
+    def fetch_tv_detail(self, tmdb_id: int) -> dict[str, Any]:
+        return self._request(
+            f"/tv/{int(tmdb_id)}",
+            {"append_to_response": "credits,keywords,videos"},
+        )
+
+    def _normalize_tv_detail(self, detail: dict[str, Any]) -> dict[str, Any] | None:
+        title = (detail.get("name") or detail.get("original_name") or "").strip()
+        overview = (detail.get("overview") or "").strip()
+        first_air = detail.get("first_air_date") or ""
+        last_air = detail.get("last_air_date") or ""
+        if not title or not overview or len(first_air) < 4:
+            return None
+
+        year = int(first_air[:4])
+        end_year = last_air[:4] if len(last_air) >= 4 else ""
+        status = (detail.get("status") or "").lower()
+        year_display = f"{year}–{end_year}" if (end_year and end_year != str(year) and status in ("ended", "canceled")) else (f"{year}–" if status == "returning series" else str(year))
+
+        ep_rts = detail.get("episode_run_time") or []
+        runtime = int(ep_rts[0]) if (ep_rts and ep_rts[0]) else 45
+        rating = round(float(detail.get("vote_average") or 7.0), 1)
+        seasons = int(detail.get("number_of_seasons") or 0)
+
+        genres = []
+        for g in detail.get("genres", []):
+            raw_name = g.get("name", "")
+            # Split compound TMDB TV genres like "Sci-Fi & Fantasy" or "Action & Adventure"
+            for part in raw_name.replace("&", ",").split(","):
+                name = TMDB_GENRE_NORMALIZE.get(part.strip(), part.strip())
+                if name and name not in genres:
+                    genres.append(name)
+        if not genres:
+            genres = ["Drama"]
+
+        creators = [c["name"] for c in (detail.get("created_by") or []) if c.get("name")]
+        credits = detail.get("credits", {}) or {}
+        if creators:
+            director = ", ".join(creators[:2])
+        else:
+            writers = [c["name"] for c in credits.get("crew", []) if c.get("job") in ("Executive Producer", "Director", "Writer")]
+            director = writers[0] if writers else "Unknown"
+        cast = [c["name"] for c in credits.get("cast", [])[:4] if c.get("name")]
+
+        kw_raw = (detail.get("keywords", {}) or {}).get("results", []) or (detail.get("keywords", {}) or {}).get("keywords", []) or []
+        keywords = [k["name"].lower() for k in kw_raw[:10] if k.get("name")] + ["tv series", "web series", "series"]
+        moods = self._infer_moods(genres, keywords, overview)
+
+        lang_code = (detail.get("original_language") or "en").lower()
+        language = LANGUAGE_NAMES.get(lang_code, lang_code.upper())
+        countries = detail.get("origin_country") or []
+        country = countries[0] if countries else "International"
+
+        poster_path = detail.get("poster_path")
+        backdrop_path = detail.get("backdrop_path")
+        poster_url = f"{TMDB_IMG_POSTER}{poster_path}" if poster_path else ""
+        backdrop_url = f"{TMDB_IMG_BACKDROP}{backdrop_path}" if backdrop_path else ""
+        trailer_url = self._extract_trailer_url(detail)
+
+        s_label = f" · {seasons} Season{'s' if seasons != 1 else ''}" if seasons else ""
+        return {
+            "id": f"tmdb-tv-{int(detail['id'])}",
+            "tmdb_id": int(detail["id"]),
+            "title": title,
+            "year": year,
+            "year_display": year_display,
+            "runtime": runtime,
+            "rating": rating,
+            "votes": int(detail.get("vote_count") or 0),
+            "genres": genres[:4],
+            "moods": moods,
+            "director": director,
+            "cast": cast,
+            "country": country,
+            "language": language,
+            "tagline": (detail.get("tagline") or f"TV Series · {' · '.join(genres[:2])}{s_label} ({year_display})").strip(),
+            "overview": overview,
+            "keywords": keywords,
+            "palette": self._pick_palette(genres),
+            "poster_url": poster_url,
+            "backdrop_url": backdrop_url,
+            "trailer_url": trailer_url,
+            "media_type": "series",
+            "source": "tmdb",
+        }
+
     def search_movies(self, query: str, limit: int = 12) -> list[dict[str, Any]]:
         data = self.search_movies_page(query=query, page=1)
         return data["results"][:limit]
@@ -392,19 +478,77 @@ class TMDBClient:
             "source": "tmdb_live",
         }
 
-    def search_movies_page(self, query: str, page: int = 1) -> dict[str, Any]:
+    def _normalize_tv_summary_card(self, item: dict[str, Any]) -> dict[str, Any]:
+        first_air = item.get("first_air_date") or ""
+        year = int(first_air[:4]) if len(first_air) >= 4 else 0
+        genres = []
+        tv_map = {**TMDB_ID_TO_GENRE, 10759: "Action", 10765: "Sci-Fi", 10768: "War", 10762: "Family", 10764: "Drama", 10766: "Drama"}
+        for gid in (item.get("genre_ids") or []):
+            gn = tv_map.get(gid)
+            if gn and gn not in genres:
+                genres.append(gn)
+        if not genres:
+            genres = ["Drama"]
+        lang_code = (item.get("original_language") or "en").lower()
+        rating = round(float(item.get("vote_average") or 0), 1)
+        moods = self._infer_moods(genres, [], item.get("overview") or "")
+        tid = int(item["id"])
+        return {
+            "id": f"tmdb-tv-live-{tid}",
+            "tmdb_id": tid,
+            "title": (item.get("name") or item.get("original_name") or "Untitled").strip(),
+            "year": year,
+            "runtime": 0,
+            "rating": rating,
+            "votes": int(item.get("vote_count") or 0),
+            "genres": genres[:3],
+            "moods": moods[:2],
+            "director": "Click to load details",
+            "cast": [],
+            "country": "",
+            "language": LANGUAGE_NAMES.get(lang_code, lang_code.upper()),
+            "tagline": "",
+            "overview": (item.get("overview") or "").strip(),
+            "keywords": ["tv series", "web series"],
+            "palette": self._pick_palette(genres),
+            "poster_url": f"{TMDB_IMG_POSTER}{item['poster_path']}" if item.get("poster_path") else "",
+            "backdrop_url": f"{TMDB_IMG_BACKDROP}{item['backdrop_path']}" if item.get("backdrop_path") else "",
+            "trailer_url": "",
+            "media_type": "series",
+            "source": "tmdb_live",
+        }
+
+    def search_movies_page(self, query: str, page: int = 1, media_type: str = "") -> dict[str, Any]:
         q = query.strip()
         if not q:
             return {"page": 1, "total_pages": 0, "total_results": 0, "results": []}
+        # Search BOTH movies and TV/web series by default via /search/multi!
+        if media_type == "series":
+            endpoint = "/search/tv"
+        elif media_type == "movie":
+            endpoint = "/search/movie"
+        else:
+            endpoint = "/search/multi"
         data = self._request(
-            "/search/movie",
+            endpoint,
             {"query": q, "include_adult": "false", "page": max(1, int(page))},
         )
-        results = [
-            self._normalize_summary_card(item)
-            for item in (data.get("results") or [])
-            if item.get("title")
-        ]
+        results = []
+        for item in data.get("results") or []:
+            mt = item.get("media_type") or ("tv" if media_type == "series" else "movie")
+            if mt == "tv" and (item.get("name") or item.get("original_name")):
+                results.append(self._normalize_tv_summary_card(item))
+            elif mt == "movie" and item.get("title"):
+                results.append(self._normalize_summary_card(item))
+        # Prioritize exact title matches & higher popularity so "Breaking Bad" / "The Mentalist" rank #1!
+        q_low = q.lower()
+        results.sort(
+            key=lambda m: (
+                0 if m["title"].lower() == q_low else (1 if q_low in m["title"].lower() else 2),
+                -(m.get("votes") or 0),
+                -(m.get("rating") or 0),
+            )
+        )
         return {
             "page": int(data.get("page") or page),
             "total_pages": int(data.get("total_pages") or 1),
@@ -420,19 +564,24 @@ class TMDBClient:
         min_rating: float = 0.0,
         sort_by: str = "rating",
         page: int = 1,
+        media_type: str = "",
     ) -> dict[str, Any]:
-        """Query TMDB's live 1M+ catalog by genre, decade, language, rating & sort."""
+        """Query TMDB's live catalog of movies AND TV/web series by genre, decade, language, rating & sort."""
+        is_tv = media_type == "series"
         params: dict[str, Any] = {
             "include_adult": "false",
-            "include_video": "false",
             "page": max(1, int(page)),
         }
+        if not is_tv:
+            params["include_video"] = "false"
         if genre and genre in GENRE_NAME_TO_TMDB_ID:
-            params["with_genres"] = GENRE_NAME_TO_TMDB_ID[genre]
+            tv_genre_map = {"Action": 10759, "Adventure": 10759, "Sci-Fi": 10765, "Fantasy": 10765, "War": 10768}
+            params["with_genres"] = tv_genre_map.get(genre, GENRE_NAME_TO_TMDB_ID[genre]) if is_tv else GENRE_NAME_TO_TMDB_ID[genre]
         if decade and len(decade) == 5 and decade[:4].isdigit():
             y0 = int(decade[:4])
-            params["primary_release_date.gte"] = f"{y0}-01-01"
-            params["primary_release_date.lte"] = f"{y0 + 9}-12-31"
+            key_prefix = "first_air_date" if is_tv else "primary_release_date"
+            params[f"{key_prefix}.gte"] = f"{y0}-01-01"
+            params[f"{key_prefix}.lte"] = f"{y0 + 9}-12-31"
         if language:
             inv_lang = {v.lower(): k for k, v in LANGUAGE_NAMES.items()}
             code = inv_lang.get(language.lower())
@@ -447,19 +596,20 @@ class TMDBClient:
         sort_map = {
             "rating": "vote_average.desc",
             "popular": "popularity.desc",
-            "year_desc": "primary_release_date.desc",
-            "year_asc": "primary_release_date.asc",
-            "title": "original_title.asc",
+            "year_desc": "first_air_date.desc" if is_tv else "primary_release_date.desc",
+            "year_asc": "first_air_date.asc" if is_tv else "primary_release_date.asc",
+            "title": "name.asc" if is_tv else "original_title.asc",
         }
         params["sort_by"] = sort_map.get(sort_by, "popularity.desc")
         if params["sort_by"] == "vote_average.desc":
             params["vote_count.gte"] = max(params.get("vote_count.gte", 25), 150)
 
-        data = self._request("/discover/movie", params)
+        endpoint = "/discover/tv" if is_tv else "/discover/movie"
+        data = self._request(endpoint, params)
         results = [
-            self._normalize_summary_card(item)
+            self._normalize_tv_summary_card(item) if is_tv else self._normalize_summary_card(item)
             for item in (data.get("results") or [])
-            if item.get("title")
+            if (item.get("name") if is_tv else item.get("title"))
         ]
         return {
             "page": int(data.get("page") or page),
@@ -478,6 +628,37 @@ class TMDBClient:
             return [self._normalize_summary_card(x) for x in items[:limit] if x.get("title")]
         except Exception:
             return []
+
+    def get_live_tv_recommendations(self, tmdb_id: int, limit: int = 8) -> list[dict[str, Any]]:
+        try:
+            data = self._request(f"/tv/{int(tmdb_id)}/recommendations", {"page": 1})
+            items = data.get("results") or []
+            if not items:
+                data = self._request(f"/tv/{int(tmdb_id)}/similar", {"page": 1})
+                items = data.get("results") or []
+            return [self._normalize_tv_summary_card(x) for x in items[:limit] if x.get("name")]
+        except Exception:
+            return []
+
+    def import_tv_by_id(self, tmdb_id: int) -> dict[str, Any]:
+        detail = self.fetch_tv_detail(tmdb_id)
+        show = self._normalize_tv_detail(detail)
+        if not show:
+            raise ValueError("TV series is missing required TMDB metadata (overview or air date).")
+
+        synced = self._load_json(self.tmdb_movies_path, [])
+        synced_by_id = {m.get("id"): m for m in synced if m.get("id")}
+        synced_by_id[show["id"]] = show
+        self._save_json(self.tmdb_movies_path, list(synced_by_id.values()))
+
+        self.cache[_norm_title_year(show["title"], show["year"])] = {
+            "tmdb_id": show["tmdb_id"],
+            "poster_url": show["poster_url"],
+            "backdrop_url": show["backdrop_url"],
+            "trailer_url": show["trailer_url"],
+        }
+        self._save_json(self.cache_path, self.cache)
+        return show
 
     def import_movie_by_id(self, tmdb_id: int, existing_titles: set[str] | None = None) -> dict[str, Any]:
         detail = self.fetch_movie_detail(tmdb_id)

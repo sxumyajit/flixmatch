@@ -1,0 +1,24 @@
+# Secrets & local TMDB API key (NEVER commit this!)
+.env
+data/config.json
+
+# Local runtime state & generated databases
+data/user_state.json
+data/watch_progress.json
+data/stream_cache.json
+data/catalog.db
+data/catalog.db-shm
+data/catalog.db-wal
+data/movies_tmdb.json
+data/tmdb_cache.json
+media/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.vscode/
+.DS_Store

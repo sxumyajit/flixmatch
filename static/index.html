@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#010103" />
+  <title>FlixMatch — AI Movie, TV &amp; Web Series Recommender</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Real-time interactive WebGL Velvet Silk Cloth background -->
+  <canvas id="velvet-bg" aria-hidden="true"></canvas>
+
+  <!-- Sticky Netflix-style Navbar -->
+  <header class="navbar" id="navbar">
+    <div class="navbar-inner">
+      <button class="brand" data-tab="for-you" aria-label="FlixMatch Home">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <span class="brand-name">FLIX<span class="brand-accent">MATCH</span></span>
+      </button>
+
+      <nav class="nav-tabs" aria-label="Primary navigation">
+        <button class="nav-tab active" data-tab="for-you">Home</button>
+        <button class="nav-tab" data-tab="discover">Discover</button>
+        <button class="nav-tab" data-tab="watchlist">
+          My List <span class="tab-count" id="watchlist-count">0</span>
+        </button>
+        <button class="nav-tab" data-tab="profile">Taste Profile</button>
+      </nav>
+
+      <div class="nav-right">
+        <button type="button" class="nav-pill" id="library-open-btn" title="Library stats & IMDb bulk importer">
+          <span class="lib-dot"></span>
+          <span id="library-pill-label">Library</span>
+        </button>
+        <button type="button" class="nav-pill" id="tmdb-open-btn" title="Live APIs (OMDb / TMDB) & posters">
+          <span class="tmdb-dot" id="tmdb-dot"></span>
+          <span>APIs</span>
+        </button>
+        <div class="status-pill" id="status-pill" title="Your personalization level">
+          <span class="status-dot"></span>
+          <span id="status-label">Starter</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Automatic Background IMDb Sync Bar (shown only while auto-loading on startup) -->
+  <div id="auto-sync-bar" class="auto-sync-bar hidden" role="status" aria-live="polite">
+    <div class="auto-sync-inner">
+      <span class="auto-sync-dot"></span>
+      <span id="auto-sync-msg">Auto-loading IMDb movies, TV &amp; web series…</span>
+      <div class="auto-sync-track"><div id="auto-sync-fill" class="auto-sync-fill" style="width:0%"></div></div>
+      <span id="auto-sync-pct" class="auto-sync-pct">0%</span>
+    </div>
+  </div>
+
+  <!-- ==================== FOR YOU / HOME VIEW ==================== -->
+  <section id="view-for-you" class="view active">
+    <!-- Full-Bleed Cinema Hero Billboard (Sharp Poster + Soft Ambient Backdrop) -->
+    <div class="billboard" id="hero-billboard">
+      <div class="billboard-bg" id="hero-bg"></div>
+      <div class="billboard-vignette"></div>
+      <div class="billboard-inner">
+        <div class="billboard-content" id="hero-content">
+          <p class="eyebrow">FLIXMATCH AI · FEATURED PICK</p>
+          <h1 class="billboard-title" id="hero-title">Loading your cinema...</h1>
+          <div class="billboard-meta" id="hero-meta"></div>
+          <p class="billboard-overview" id="hero-overview"></p>
+          <div class="billboard-actions" id="hero-actions"></div>
+          <div class="billboard-dots" id="hero-dots"></div>
+        </div>
+        <div class="billboard-poster-wrap hidden" id="hero-poster-wrap">
+          <img id="hero-poster-img" class="billboard-poster-img" alt="Featured poster" decoding="async" />
+          <img id="hero-poster-next-img" class="billboard-poster-img billboard-poster-next" alt="" aria-hidden="true" decoding="async" />
+          <div id="hero-poster-repaint" class="billboard-poster-repaint" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="home-shell">
+      <!-- Sleek Docked AI Vibe Search Bar -->
+      <div class="vibe-dock">
+        <form id="vibe-form" class="vibe-bar">
+          <span class="vibe-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="M20 20l-3.5-3.5"/>
+            </svg>
+          </span>
+          <input
+            id="vibe-input"
+            type="text"
+            placeholder="Ask AI for any vibe… e.g. 'short cozy 90s comedy' or 'mind-bending sci-fi, not horror'"
+            autocomplete="off"
+          />
+          <button type="button" id="vibe-clear" class="btn-ghost-sm hidden">Clear</button>
+          <button type="submit" class="btn-crimson">Match Vibe</button>
+        </form>
+
+        <div class="vibe-chips" id="vibe-chips">
+          <button class="chip-prompt" data-query="mind-bending sci-fi with a twist">Mind-bending sci-fi</button>
+          <button class="chip-prompt" data-query="short cozy feel-good comfort movie">Short cozy comfort</button>
+          <button class="chip-prompt" data-query="rainy night detective noir mystery">Rainy night noir</button>
+          <button class="chip-prompt" data-query="emotional bittersweet romance with great music">Bittersweet romance</button>
+          <button class="chip-prompt" data-query="smart heist thriller, not horror">Smart heist, no horror</button>
+          <button class="chip-prompt" data-query="anime studio ghibli dreamy adventure">Dreamy anime</button>
+        </div>
+
+        <div id="parsed-cues" class="parsed-cues hidden"></div>
+      </div>
+
+      <!-- Starter Onboarding (shown when 0 ratings and browsing home) -->
+      <div id="onboarding-banner" class="onboarding-card hidden">
+        <div class="onboarding-head">
+          <div>
+            <h2>Rate 3 films — watch your AI feed transform live</h2>
+            <p id="onboarding-desc">Pick a few films you've seen so FlixMatch learns your taste across all 24,989 films in real time.</p>
+          </div>
+          <button type="button" class="btn-crimson" id="open-onboarding-btn">Start Guided Rating →</button>
+        </div>
+        <div id="preset-grid" class="preset-grid"></div>
+        <p class="transparency-inline">ℹ️ Collaborative filtering uses <strong>75 synthetic sample seed profiles</strong> (not real FlixMatch users). Content-based TF-IDF adapts directly to your ratings.</p>
+      </div>
+
+      <!-- Mode Switcher & Tune Bar -->
+      <div class="controls-bar" id="rec-controls">
+        <div class="segmented" role="tablist" aria-label="Recommendation mode">
+          <button class="seg-btn active" data-mode="hybrid">For You Rows</button>
+          <button class="seg-btn" data-mode="content">Content (TF-IDF)</button>
+          <button class="seg-btn" data-mode="collaborative">Collaborative (CF)</button>
+        </div>
+        <div class="controls-right">
+          <div id="twin-strip" class="twin-strip hidden"></div>
+          <button class="btn-outline" id="toggle-tune">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 6h16M7 12h10M10 18h4"/>
+            </svg>
+            Tune &amp; Filter
+          </button>
+        </div>
+      </div>
+
+      <!-- Expandable Tuning Drawer -->
+      <div id="tune-drawer" class="tune-drawer hidden">
+        <div class="tune-grid">
+          <div class="tune-group" id="weight-sliders">
+            <div class="tune-label-row">
+              <span>Hybrid Algorithm Weights</span>
+              <span class="tune-hint" id="weight-summary">55% CB · 35% CF · 10% Quality</span>
+            </div>
+            <label class="slider-row">
+              <span>Content (TF-IDF)</span>
+              <input type="range" id="w-content" min="0" max="100" value="55" />
+              <output id="w-content-val">55</output>
+            </label>
+            <label class="slider-row">
+              <span>Collaborative (CF)</span>
+              <input type="range" id="w-collab" min="0" max="100" value="35" />
+              <output id="w-collab-val">35</output>
+            </label>
+            <label class="slider-row">
+              <span>Rating Quality</span>
+              <input type="range" id="w-quality" min="0" max="100" value="10" />
+              <output id="w-quality-val">10</output>
+            </label>
+          </div>
+
+          <div class="tune-group">
+            <div class="tune-label-row">
+              <span>Filter Recommendations</span>
+              <button class="link-btn" id="clear-rec-filters">Reset filters</button>
+            </div>
+            <div class="filter-fields">
+              <select id="rec-type">
+                <option value="">All Types</option>
+                <option value="movie">Movies</option>
+                <option value="series">TV &amp; Web Series</option>
+              </select>
+              <select id="rec-genre"><option value="">All Genres</option></select>
+              <select id="rec-mood"><option value="">All Moods</option></select>
+              <select id="rec-decade"><option value="">Any Decade</option></select>
+              <select id="rec-runtime">
+                <option value="">Any Runtime</option>
+                <option value="60">Under 60 min / ep</option>
+                <option value="100">Under 100 min</option>
+                <option value="120">Under 2 hours</option>
+                <option value="150">Under 2.5 hours</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Two-Stage Pipeline Telemetry -->
+      <div id="pipeline-strip" class="pipeline-strip hidden"></div>
+
+      <!-- Netflix Horizontal Carousels Container (shown on default Hybrid Home) -->
+      <div id="rows-container" class="rows-container"></div>
+
+      <!-- Filtered / Vibe / Pure Mode Grid Container -->
+      <div id="rec-grid-wrap" class="hidden">
+        <div class="section-head">
+          <div>
+            <h2 id="feed-title">Picked For You</h2>
+            <p class="section-sub" id="feed-subtitle"></p>
+          </div>
+        </div>
+        <div id="rec-grid" class="movie-grid"></div>
+        <div id="rec-empty" class="empty-state hidden">
+          <h3>No movies match those filters</h3>
+          <p>Try widening the runtime, decade, or genre filters to surface more picks.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== DISCOVER VIEW ==================== -->
+  <main class="container page-container">
+    <section id="view-discover" class="view">
+      <div class="page-head">
+        <div>
+          <h1>Discover Movies, TV &amp; Web Series</h1>
+          <p class="section-sub" id="discover-count">Search movies, TV series, web series, mini-series &amp; dramas by title, genre, rating, decade, or language.</p>
+        </div>
+        <label class="live-toggle" id="live-toggle-wrap" title="Automatically include live OMDb/TMDB results when searching">
+          <input type="checkbox" id="disc-live-toggle" checked />
+          <span class="live-dot-sm"></span>
+          <span>Live: All Movies &amp; Series</span>
+        </label>
+      </div>
+
+      <div id="discover-connect-cta" class="connect-cta hidden">
+        <div>
+          <strong>Want instant IMDb-style live search for every movie &amp; series?</strong>
+          <span>Connect a free OMDb or TMDB API key — zero 222 MB downloads, just tiny live lookups as you type.</span>
+        </div>
+        <div class="connect-cta-actions">
+          <button type="button" class="btn-crimson" id="cta-open-tmdb">Connect Live API</button>
+          <button type="button" class="btn-outline" id="cta-open-library">Library Info</button>
+        </div>
+      </div>
+
+      <div class="discover-filters">
+        <input id="disc-search" type="search" placeholder="Search any movie, TV series, web series or drama live (e.g. The Mentalist, Breaking Bad, Dune)..." />
+        <select id="disc-type">
+          <option value="">All Types</option>
+          <option value="movie">Movies</option>
+          <option value="series">TV &amp; Web Series</option>
+        </select>
+        <select id="disc-genre"><option value="">All Genres</option></select>
+        <select id="disc-mood"><option value="">All Moods</option></select>
+        <select id="disc-rating">
+          <option value="0">Any Rating</option>
+          <option value="6">6.0+ ★</option>
+          <option value="7">7.0+ ★</option>
+          <option value="7.5">7.5+ ★</option>
+          <option value="8">8.0+ ★</option>
+          <option value="8.5">8.5+ ★</option>
+        </select>
+        <select id="disc-decade"><option value="">Any Decade</option></select>
+        <select id="disc-language"><option value="">Any Language</option></select>
+        <select id="disc-sort">
+          <option value="popular">Most Popular</option>
+          <option value="rating">Highest Rated</option>
+          <option value="year_desc">Newest First</option>
+          <option value="year_asc">Oldest First</option>
+          <option value="runtime_asc">Shortest First</option>
+          <option value="title">Title A–Z</option>
+        </select>
+      </div>
+
+      <div class="vibe-chips" id="disc-quick-chips" style="margin:-8px 0 18px;">
+        <button type="button" class="chip-prompt" data-disc-q="The Mentalist">The Mentalist</button>
+        <button type="button" class="chip-prompt" data-disc-q="Breaking Bad">Breaking Bad</button>
+        <button type="button" class="chip-prompt" data-disc-q="Dark">Dark</button>
+        <button type="button" class="chip-prompt" data-disc-q="Stranger Things">Stranger Things</button>
+        <button type="button" class="chip-prompt" data-disc-q="Mirzapur">Mirzapur</button>
+        <button type="button" class="chip-prompt" data-disc-q="Inception">Inception</button>
+        <button type="button" class="chip-prompt" data-disc-q="Interstellar">Interstellar</button>
+        <button type="button" class="chip-prompt" data-disc-q="Attack on Titan">Attack on Titan</button>
+      </div>
+
+      <div id="discover-grid" class="movie-grid"></div>
+      <div id="discover-more-wrap" class="load-more-wrap hidden">
+        <button type="button" class="btn-outline" id="discover-load-more">Load More Films</button>
+      </div>
+      <div id="discover-empty" class="empty-state hidden">
+        <h3>No matches found</h3>
+        <p id="discover-empty-msg">Try another keyword, clear a filter, or connect a live API key for instant deep-tail lookups.</p>
+        <div class="connect-cta-actions" style="justify-content:center;">
+          <button type="button" class="btn-crimson" id="empty-open-tmdb">Connect Live API</button>
+          <button type="button" class="btn-outline" id="empty-open-library">Library Status</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== WATCHLIST VIEW ==================== -->
+    <section id="view-watchlist" class="view">
+      <div class="page-head">
+        <div>
+          <h1>My List</h1>
+          <p class="section-sub">Films saved for movie night. Saved picks subtly sharpen your AI taste profile too.</p>
+        </div>
+      </div>
+      <div id="watchlist-grid" class="movie-grid"></div>
+      <div id="watchlist-empty" class="empty-state">
+        <h3>Your list is empty</h3>
+        <p>Tap + on any movie card or the hero billboard to save it here.</p>
+        <button class="btn-crimson" data-goto="for-you">Browse Home</button>
+      </div>
+    </section>
+
+    <!-- ==================== TASTE PROFILE VIEW ==================== -->
+    <section id="view-profile" class="view">
+      <div class="page-head">
+        <div>
+          <h1>Your Taste Profile</h1>
+          <p class="section-sub">Real-time signal learned from your ratings, watchlists, and feedback.</p>
+        </div>
+        <div class="connect-cta-actions">
+          <button class="btn-crimson" id="profile-onboarding-btn">Rate Starter Films</button>
+          <button class="btn-danger-outline" id="reset-profile-btn">Reset Profile</button>
+        </div>
+      </div>
+
+      <!-- Clear Data Transparency Banner -->
+      <div class="transparency-banner">
+        <strong>Data Transparency:</strong>
+        <span>FlixMatch's collaborative filtering uses <strong>75 synthetic sample seed profiles</strong> (~7,484 generated ratings across 422 curated films) — these are <em>sample archetypes, not actual FlixMatch users</em>. Content-based TF-IDF works across your full local catalog (including IMDb bulk imports) using your own real ratings.</span>
+      </div>
+
+      <div class="stats-grid" id="profile-stats"></div>
+
+      <div class="profile-panels">
+        <div class="panel">
+          <h3>Top Genres</h3>
+          <div id="top-genres" class="bar-list"></div>
+        </div>
+        <div class="panel">
+          <h3>Top Moods</h3>
+          <div id="top-moods" class="bar-list"></div>
+        </div>
+        <div class="panel">
+          <h3>Favorite Directors</h3>
+          <div id="top-directors" class="bar-list"></div>
+        </div>
+        <div class="panel">
+          <h3>Closest Sample Seed Profiles</h3>
+          <p class="panel-note">Synthetic sample taste archetypes (not real FlixMatch users) that align most with your ratings.</p>
+          <div id="profile-twins" class="twin-list"></div>
+        </div>
+      </div>
+
+      <!-- Offline Model Evaluation Dashboard (Precision@K, Recall@K, NDCG@K, Hit@K, Coverage) -->
+      <div class="panel eval-panel">
+        <div class="eval-head">
+          <div>
+            <h3>Offline Model Evaluation</h3>
+            <p class="panel-note" style="margin:2px 0 0;" id="eval-subtitle">Reproducible leave-one-user-out 80/20 holdout benchmark comparing Hybrid AI vs. single models and a Rating Baseline.</p>
+          </div>
+          <div class="segmented" id="eval-k-tabs" role="tablist" aria-label="Evaluation cutoff K">
+            <button type="button" class="seg-btn" data-eval-k="5">K = 5</button>
+            <button type="button" class="seg-btn active" data-eval-k="10">K = 10</button>
+            <button type="button" class="seg-btn" data-eval-k="20">K = 20</button>
+          </div>
+        </div>
+        <div id="eval-content" class="eval-content">
+          <p class="panel-note" style="margin:0;">Loading evaluation metrics…</p>
+        </div>
+      </div>
+
+      <div class="panel preset-panel">
+        <h3>Try a Starter Taste Preset</h3>
+        <p class="panel-note">Replaces current ratings with a curated profile so you can test the hybrid engine immediately.</p>
+        <div id="profile-presets" class="preset-grid"></div>
+      </div>
+
+      <div class="section-head profile-rated-head">
+        <h2>Your Rated Films</h2>
+        <span class="section-sub" id="rated-history-sub"></span>
+      </div>
+      <div id="rated-grid" class="movie-grid"></div>
+      <div id="rated-empty" class="empty-state hidden">
+        <h3>No rated films yet</h3>
+        <p>Rate a few movies from Home or Discover, or pick a starter preset above.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MOVIE DETAIL MODAL ==================== -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <button class="modal-close" id="modal-close" aria-label="Close modal">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <!-- ==================== GIANT LIBRARY / SCALE MODAL ==================== -->
+  <div id="library-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="library-modal-title">
+    <div class="modal tmdb-modal">
+      <button class="modal-close" id="library-close" aria-label="Close Library modal">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="tmdb-header">
+        <p class="eyebrow">LIGHTWEIGHT LIVE ARCHITECTURE · 0 MB DOWNLOAD</p>
+        <h2 id="library-modal-title">Instant Live Library (IMDb-Style)</h2>
+        <p class="section-sub">Just like IMDb, FlixMatch does <strong>not</strong> download huge files to start. It opens instantly with your curated AI catalog and fetches movies, TV series, web series &amp; dramas live as you search.</p>
+      </div>
+
+      <div class="funnel-steps">
+        <div class="funnel-step"><strong>1. Instant Boot</strong><span>Starts in milliseconds with zero bulk downloads</span></div>
+        <div class="funnel-arrow">→</div>
+        <div class="funnel-step"><strong>2. Live Search</strong><span>Pulls any movie, TV/web series or drama on demand</span></div>
+        <div class="funnel-arrow">→</div>
+        <div class="funnel-step"><strong>3. Tiny Cache</strong><span>Saves only the titles &amp; posters you open</span></div>
+        <div class="funnel-arrow">→</div>
+        <div class="funnel-step"><strong>4. Hybrid AI</strong><span>Learns your taste across every rated title</span></div>
+      </div>
+
+      <div class="tmdb-stats-row" id="library-stats-row"></div>
+
+      <div class="tmdb-section" style="border-color:rgba(70,211,105,0.32);">
+        <h3>Live On-Demand Mode (No Bulk Download)</h3>
+        <p class="panel-note" style="margin:0 0 8px;">Heavy IMDb archive downloading is <strong>off by default</strong> so FlixMatch loads instantly on any device. When you search in <strong>Discover</strong>, live movies, TV series, web series &amp; dramas stream directly via OMDb/TMDB (~1 KB per query) — only the titles you open are cached locally.</p>
+        <p class="panel-note" style="margin:0;color:#b7f7c7;" id="library-auto-state">✓ Lightweight live mode active — 0 MB startup download.</p>
+
+        <div id="imdb-progress-wrap" class="progress-wrap hidden">
+          <div class="progress-meta">
+            <span id="imdb-progress-msg">Syncing…</span>
+            <span id="imdb-progress-pct">0%</span>
+          </div>
+          <div class="bar-track"><div id="imdb-progress-bar" class="bar-fill cb" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LIVE APIs MODAL (OMDb + TMDB) ==================== -->
+  <div id="tmdb-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tmdb-modal-title">
+    <div class="modal tmdb-modal">
+      <button class="modal-close" id="tmdb-close" aria-label="Close APIs modal">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="tmdb-header">
+        <p class="eyebrow">LIVE CATALOG, POSTERS &amp; TRAILERS</p>
+        <h2 id="tmdb-modal-title">Live API Connections (OMDb &amp; TMDB)</h2>
+        <p class="section-sub">Real movie posters auto-load lazily as you scroll and stay permanently cached in SQLite so you never waste daily API quota.</p>
+      </div>
+
+      <div class="tmdb-stats-row" id="tmdb-stats-row"></div>
+
+      <div class="tmdb-section" style="border-color:rgba(74,222,128,0.32);">
+        <h3>OMDb Live API (Works on ISP-Blocked Networks)</h3>
+        <form id="omdb-key-form" class="tmdb-key-form">
+          <input id="omdb-key-input" type="password" placeholder="Paste free OMDb API key (from omdbapi.com/apikey.aspx)..." autocomplete="off" />
+          <button type="submit" class="btn-crimson" id="omdb-save-btn">Save &amp; Test</button>
+          <button type="button" class="btn-outline hidden" id="omdb-enrich-btn">Upgrade 30 Posters</button>
+          <button type="button" class="btn-danger-outline hidden" id="omdb-disconnect-btn">Disconnect</button>
+        </form>
+        <p class="tmdb-help">Free key at <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener noreferrer">omdbapi.com/apikey.aspx</a> — stays saved locally in <code>.env</code> or <code>data/config.json</code>.</p>
+      </div>
+
+      <div class="tmdb-section">
+        <h3>Optional: TMDB API Key (Trailers &amp; Backdrops)</h3>
+        <form id="tmdb-key-form" class="tmdb-key-form">
+          <input id="tmdb-key-input" type="password" placeholder="Paste TMDB v3 API key or v4 Read Access Token..." autocomplete="off" />
+          <button type="submit" class="btn-outline" id="tmdb-save-btn">Save &amp; Test</button>
+          <button type="button" class="btn-danger-outline hidden" id="tmdb-disconnect-btn">Disconnect</button>
+        </form>
+        <p class="tmdb-help">Free key at <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">themoviedb.org/settings/api</a> — works automatically on unblocked networks and cloud deploys.</p>
+      </div>
+
+      <div id="tmdb-connected-tools" class="tmdb-tools hidden">
+        <div class="tmdb-section">
+          <h3>Sync Live TMDB Movies</h3>
+          <div class="tmdb-sync-row">
+            <select id="tmdb-category">
+              <option value="top_rated">Top Rated</option>
+              <option value="popular">Popular</option>
+              <option value="trending">Trending This Week</option>
+            </select>
+            <select id="tmdb-pages">
+              <option value="1">1 page (~20 movies)</option>
+              <option value="2" selected>2 pages (~40 movies)</option>
+              <option value="4">4 pages (~80 movies)</option>
+              <option value="6">6 pages (~120 movies)</option>
+            </select>
+            <button type="button" class="btn-crimson" id="tmdb-sync-btn">Sync Now</button>
+            <button type="button" class="btn-outline" id="tmdb-enrich-btn">Upgrade 40 Posters</button>
+          </div>
+          <div id="tmdb-sync-result" class="tmdb-result hidden"></div>
+        </div>
+
+        <div class="tmdb-section">
+          <h3>Search &amp; Import Any TMDB Movie</h3>
+          <form id="tmdb-search-form" class="tmdb-key-form">
+            <input id="tmdb-search-input" type="search" placeholder="Search any movie on TMDB..." />
+            <button type="submit" class="btn-outline">Search TMDB</button>
+          </form>
+          <div id="tmdb-search-results" class="tmdb-search-results"></div>
+        </div>
+
+        <div class="tmdb-footer-row">
+          <button type="button" class="btn-danger-outline" id="tmdb-clear-btn">Clear Synced TMDB Movies</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== INTERACTIVE ONBOARDING WIZARD MODAL ==================== -->
+  <div id="onboarding-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ob-modal-title">
+    <div class="modal ob-modal">
+      <button class="modal-close" id="ob-close" aria-label="Close onboarding">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+      <div class="ob-header">
+        <p class="eyebrow">INTERACTIVE ONBOARDING</p>
+        <h2 id="ob-modal-title">Rate a Few Films — Watch Your AI Adapt Live</h2>
+        <p class="section-sub">Rate 3 or more movies below (1–5★) and see your top recommendations shift immediately on the right.</p>
+        <div class="ob-progress-row">
+          <div class="bar-track" style="flex:1;"><div id="ob-progress-fill" class="bar-fill" style="width:0%"></div></div>
+          <span id="ob-progress-label" class="ob-progress-label">0 / 3 rated</span>
+        </div>
+      </div>
+
+      <div class="ob-layout">
+        <div class="ob-starter-grid" id="ob-starter-grid"></div>
+        <aside class="ob-live-preview">
+          <div class="ob-preview-head">
+            <h3>Live Top 4 Picks</h3>
+            <span class="source-badge" id="ob-preview-badge">Starter</span>
+          </div>
+          <p class="panel-note" style="margin:0 0 10px;">Updates instantaneously with every star you click.</p>
+          <div id="ob-preview-list" class="ob-preview-list"></div>
+          <button type="button" class="btn-crimson" id="ob-done-btn" style="width:100%;margin-top:12px;">Explore My Feed →</button>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden SVG liquid-paint filter for in-place Hero Poster shape/color morphing (zero CORS!) -->
+  <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+    <defs>
+      <filter id="poster-morph-filter" x="-15%" y="-15%" width="130%" height="130%">
+        <feTurbulence
+          id="poster-morph-turb"
+          type="fractalNoise"
+          baseFrequency="0.018 0.026"
+          numOctaves="2"
+          seed="7"
+          result="noise"
+        />
+        <feDisplacementMap
+          id="poster-morph-disp"
+          in="SourceGraphic"
+          in2="noise"
+          scale="0"
+          xChannelSelector="R"
+          yChannelSelector="G"
+        />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/velvet.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
